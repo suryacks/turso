@@ -2912,7 +2912,7 @@ impl ProgramBuilder {
             self.insns.shrink_to_fit();
         }
 
-        self.explain.build_ephemeral_cursors(&self.insns);
+        self.explain.build_ephemeral_cursors(&self.insns)?;
         let destroys_btree = self
             .insns
             .iter()
