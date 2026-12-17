@@ -55,6 +55,7 @@ use crate::{
     util::{exprs_are_equivalent, parse_numeric_literal},
     CaptureDataChangesExt, Connection, DatabaseCatalog, LimboError, Result, RwLock, SymbolTable,
 };
+use compact_str::CompactString;
 use rustc_hash::FxHashMap as HashMap;
 use smallvec::SmallVec;
 use std::borrow::Cow;
@@ -1421,7 +1422,7 @@ pub(super) fn emit_make_record<'a>(
     dest_reg: usize,
 ) {
     let mut storable_count = 0;
-    let affinity_str: String = cols
+    let affinity_str: CompactString = cols
         .into_iter()
         .filter(|c| !c.is_virtual_generated())
         .map(|c| {

@@ -5,12 +5,13 @@ use crate::translate::emitter::HashLabels;
 use crate::translate::expr::{comparison_affinity, emit_table_column, maybe_apply_affinity};
 use crate::translate::expr_context::ExprContext;
 use crate::translate::plan::ColumnUsedMask;
+use compact_str::CompactString;
 
 #[derive(Debug, Clone)]
 /// Payload layout metadata recorded during hash-build planning or reuse.
 pub(super) struct HashBuildPayloadInfo {
     pub payload_columns: Vec<MaterializedColumnRef>,
-    pub key_affinities: String,
+    key_affinities: CompactString,
     pub use_bloom_filter: bool,
     pub bloom_filter_cursor_id: CursorID,
     pub requires_build_table: bool,
@@ -20,7 +21,7 @@ pub(super) struct HashBuildPayloadInfo {
 struct HashBuildConfig {
     payload_columns: Vec<MaterializedColumnRef>,
     payload_signature_columns: ColumnUsedMask,
-    key_affinities: String,
+    key_affinities: CompactString,
     collations: Vec<CollationSeq>,
     use_bloom_filter: bool,
     bloom_filter_cursor_id: CursorID,
@@ -93,7 +94,7 @@ impl<'a, 'plan> HashBuildPlanner<'a, 'plan> {
         let materialized_cursor_id = materialized_input.map(|input| input.cursor_id);
         let num_keys = self.hash_join_op.join_keys.len();
 
-        let mut key_affinities = String::new();
+        let mut key_affinities = CompactString::default();
         for join_key in &self.hash_join_op.join_keys {
             let build_expr = join_key.get_build_expr(self.predicates);
             let probe_expr = join_key.get_probe_expr(self.predicates);
