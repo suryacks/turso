@@ -8,6 +8,7 @@
 
 use crate::cmdtag::CommandTag;
 use crate::names::extract_key_columns;
+use crate::pg_query;
 use crate::sqlstate::{
     SQLSTATE_FEATURE_NOT_SUPPORTED, SQLSTATE_INVALID_FUNCTION_DEFINITION,
     SQLSTATE_INVALID_PARAMETER_VALUE, SQLSTATE_SYNTAX_ERROR, SQLSTATE_TOO_MANY_ARGUMENTS,
