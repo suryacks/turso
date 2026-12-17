@@ -1203,7 +1203,7 @@ pub(super) fn compile_insert(
         flag: insert_flags,
         // Runtime change attribution must use the resolved table identity,
         // not the SQL token spelling (`"t"`, `[t]`, aliases, case, ...).
-        table_name: btree_table.name.key(),
+        table_name: btree_table.name.compact_key(),
     });
     emit_remember_written_rowid(program, &ctx, insertion.key_register());
 
@@ -1495,7 +1495,7 @@ pub(crate) fn emit_remember_written_rowid(
         flag: InsertFlags::new()
             .require_seek()
             .is_ephemeral_table_insert(),
-        table_name: ctx.table.name.key(),
+        table_name: ctx.table.name.compact_key(),
     });
 }
 
@@ -4385,7 +4385,7 @@ fn emit_insert_select_into_temp_table(
         flag: InsertFlags::new()
             .require_seek()
             .is_ephemeral_table_insert(),
-        table_name: "".to_string(),
+        table_name: CompactString::default(),
     });
     // loop back
     program.emit_insn(Insn::Goto {
@@ -4659,7 +4659,7 @@ fn emit_update_sqlite_sequence(
         key_reg: r_seq_rowid,
         record_reg,
         flag: autoincrement_bookkeeping_insert_flags(),
-        table_name: SQLITE_SEQUENCE_TABLE_NAME.to_string(),
+        table_name: SQLITE_SEQUENCE_TABLE_NAME.into(),
     });
     program.emit_insn(Insn::Goto {
         target_pc: end_update_label,
@@ -4672,7 +4672,7 @@ fn emit_update_sqlite_sequence(
         key_reg: r_seq_rowid,
         record_reg,
         flag: autoincrement_bookkeeping_insert_flags().require_seek(),
-        table_name: SQLITE_SEQUENCE_TABLE_NAME.to_string(),
+        table_name: SQLITE_SEQUENCE_TABLE_NAME.into(),
     });
 
     program.preassign_label_to_next_insn(end_update_label);
