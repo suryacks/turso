@@ -1171,7 +1171,7 @@ impl ProgramBuilder {
         if depth > crate::vdbe::MAX_TRIGGER_DEPTH {
             self.emit_halt_err(
                 crate::error::SQLITE_ERROR,
-                crate::vdbe::TRIGGER_DEPTH_ERROR.to_string(),
+                CompactString::const_new(crate::vdbe::TRIGGER_DEPTH_ERROR),
             );
             return None;
         }
@@ -1793,16 +1793,16 @@ impl ProgramBuilder {
             constraint_info: None,
             err_code: 0,
             description: if rollback {
-                "rollback".to_string()
+                CompactString::const_new("rollback")
             } else {
-                String::new()
+                CompactString::default()
             },
             on_error: crate::vdbe::insn::HaltAction::ABORT,
             description_reg: None,
         });
     }
 
-    pub fn emit_halt_err(&mut self, err_code: usize, description: String) {
+    pub fn emit_halt_err(&mut self, err_code: usize, description: CompactString) {
         self.emit_insn(Insn::Halt {
             constraint_info: None,
             err_code,
@@ -2593,7 +2593,7 @@ impl ProgramBuilder {
             self.emit_insn(Insn::Halt {
                 constraint_info: None,
                 err_code: 0,
-                description: description.to_string(),
+                description: description.into(),
                 on_error: crate::vdbe::insn::HaltAction::ABORT,
                 description_reg: None,
             });
