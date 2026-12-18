@@ -38,6 +38,7 @@ use crate::{
     },
     Result, VirtualTable, MAIN_DB_ID, TEMP_DB_ID,
 };
+use compact_str::CompactString;
 use rustc_hash::FxHashMap as HashMap;
 use smallvec::SmallVec;
 use std::{cmp::Ordering, marker::PhantomData, sync::Arc};
@@ -1962,7 +1963,7 @@ pub struct JoinedTable {
     /// Table object, which contains metadata about the table, e.g. columns.
     pub table: Table,
     /// The name of the table as referred to in the query, either the literal name or an alias e.g. "users" or "u"
-    pub identifier: String,
+    pub(crate) identifier: CompactString,
     /// Whether FROM gave this table an alias. Then `identifier` is the alias,
     /// and only the alias can qualify the table's columns.
     pub has_alias: bool,
@@ -2025,7 +2026,7 @@ pub struct TablePlanEstimate {
 #[derive(Debug, Clone)]
 pub struct OuterQueryReference {
     /// The name of the table as referred to in the query, either the literal name or an alias e.g. "users" or "u"
-    pub identifier: String,
+    pub(super) identifier: CompactString,
     /// Whether FROM gave this table an alias. Then `identifier` is the alias,
     /// and only the alias can qualify the table's columns.
     pub has_alias: bool,
@@ -3715,7 +3716,7 @@ impl JoinedTable {
             op: Operation::default_scan_for(&table),
             unmatched_right_rows_plan: None,
             table,
-            identifier,
+            identifier: identifier.into(),
             has_alias: false,
             internal_id,
             join_info,
@@ -3791,7 +3792,7 @@ impl JoinedTable {
             op: Operation::default_scan_for(&table),
             unmatched_right_rows_plan: None,
             table,
-            identifier,
+            identifier: identifier.into(),
             has_alias: false,
             internal_id,
             join_info,
@@ -3837,7 +3838,7 @@ impl JoinedTable {
             op: Operation::default_scan_for(&table),
             unmatched_right_rows_plan: None,
             table,
-            identifier,
+            identifier: identifier.into(),
             has_alias: false,
             internal_id,
             join_info: None,
