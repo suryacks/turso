@@ -1843,8 +1843,11 @@ pub struct Pager {
     /// Maximum number of pages allowed in the database. Default is 1073741823 (SQLite default).
     max_page_count: AtomicU32,
     header_ref_state: RwLock<HeaderRefState>,
+    /// The states of the ptrmap and B-tree steps of autovacuum. None until
+    /// the first of these steps, because only a database with autovacuum
+    /// runs them. A missing state is the state `Start`.
     #[cfg(feature = "autovacuum")]
-    vacuum_state: RwLock<VacuumState>,
+    vacuum_state: RwLock<Option<Box<VacuumState>>>,
     pub(crate) io_ctx: RwLock<IOContext>,
     encryption_verified: AtomicBool,
     /// encryption is an opt-in feature. we will enable it only if the flag is passed
@@ -1927,6 +1930,17 @@ pub struct VacuumState {
     /// State machine for [Pager::ptrmap_put]
     ptrmap_put_state: PtrMapPutState,
     btree_create_vacuum_full_state: BtreeCreateVacuumFullState,
+}
+
+#[cfg(feature = "autovacuum")]
+impl Default for VacuumState {
+    fn default() -> Self {
+        Self {
+            ptrmap_get_state: PtrMapGetState::Start,
+            ptrmap_put_state: PtrMapPutState::Start,
+            btree_create_vacuum_full_state: BtreeCreateVacuumFullState::Start,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -2099,11 +2113,7 @@ impl Pager {
             max_page_count: AtomicU32::new(DEFAULT_MAX_PAGE_COUNT),
             header_ref_state: RwLock::new(HeaderRefState::Start),
             #[cfg(feature = "autovacuum")]
-            vacuum_state: RwLock::new(VacuumState {
-                ptrmap_get_state: PtrMapGetState::Start,
-                ptrmap_put_state: PtrMapPutState::Start,
-                btree_create_vacuum_full_state: BtreeCreateVacuumFullState::Start,
-            }),
+            vacuum_state: RwLock::new(None),
             io_ctx: RwLock::new(IOContext::default()),
             encryption_verified: AtomicBool::new(false),
             enable_encryption: AtomicBool::new(false),
@@ -2797,10 +2807,13 @@ impl Pager {
     #[cfg(feature = "autovacuum")]
     pub fn ptrmap_get(&self, target_page_num: u32) -> IOResultOr<Option<PtrmapEntry>> {
         loop {
-            let ptrmap_get_state = {
-                let vacuum_state = self.vacuum_state.read();
-                vacuum_state.ptrmap_get_state.clone()
-            };
+            let ptrmap_get_state = self
+                .vacuum_state
+                .read()
+                .as_ref()
+                .map_or(PtrMapGetState::Start, |state| {
+                    state.ptrmap_get_state.clone()
+                });
             match ptrmap_get_state {
                 PtrMapGetState::Start => {
                     tracing::trace!("ptrmap_get(page_idx = {})", target_page_num);
@@ -2829,7 +2842,10 @@ impl Pager {
                     // `return_if_io!` keeps `ptrmap_get_state` at `Start` on
                     // spill so re-entry resumes via pending-read tracking.
                     let (ptrmap_page, c) = return_if_io!(self.read_page(ptrmap_pg_no as i64));
-                    self.vacuum_state.write().ptrmap_get_state = PtrMapGetState::Deserialize {
+                    self.vacuum_state
+                        .write()
+                        .get_or_insert_with(Box::default)
+                        .ptrmap_get_state = PtrMapGetState::Deserialize {
                         ptrmap_page,
                         offset_in_ptrmap_page,
                     };
@@ -2869,7 +2885,10 @@ impl Pager {
 
                     let entry_slice = &ptrmap_page_data_slice
                         [offset_in_ptrmap_page..offset_in_ptrmap_page + PTRMAP_ENTRY_SIZE];
-                    self.vacuum_state.write().ptrmap_get_state = PtrMapGetState::Start;
+                    self.vacuum_state
+                        .write()
+                        .get_or_insert_with(Box::default)
+                        .ptrmap_get_state = PtrMapGetState::Start;
                     break match PtrmapEntry::deserialize(entry_slice) {
                         Some(entry) => Ok(IOResult::Done(Some(entry))),
                         None => Err(LimboError::Corrupt(format!(
@@ -2898,10 +2917,13 @@ impl Pager {
             parent_page_no
         );
         loop {
-            let ptrmap_put_state = {
-                let vacuum_state = self.vacuum_state.read();
-                vacuum_state.ptrmap_put_state.clone()
-            };
+            let ptrmap_put_state = self
+                .vacuum_state
+                .read()
+                .as_ref()
+                .map_or(PtrMapPutState::Start, |state| {
+                    state.ptrmap_put_state.clone()
+                });
             match ptrmap_put_state {
                 PtrMapPutState::Start => {
                     let page_size =
@@ -2932,7 +2954,10 @@ impl Pager {
                     // `return_if_io!` keeps `ptrmap_put_state` at `Start` on
                     // spill so re-entry resumes via pending-read tracking.
                     let (ptrmap_page, c) = return_if_io!(self.read_page(ptrmap_pg_no as i64));
-                    self.vacuum_state.write().ptrmap_put_state = PtrMapPutState::Deserialize {
+                    self.vacuum_state
+                        .write()
+                        .get_or_insert_with(Box::default)
+                        .ptrmap_put_state = PtrMapPutState::Deserialize {
                         ptrmap_page,
                         offset_in_ptrmap_page,
                     };
@@ -2974,7 +2999,10 @@ impl Pager {
                         ptrmap_page.get().id() == ptrmap_pg_no,
                         "ptrmap page has unexpected number"
                     );
-                    self.vacuum_state.write().ptrmap_put_state = PtrMapPutState::Start;
+                    self.vacuum_state
+                        .write()
+                        .get_or_insert_with(Box::default)
+                        .ptrmap_put_state = PtrMapPutState::Start;
                     break Ok(IOResult::Done(()));
                 }
             }
@@ -3009,10 +3037,13 @@ impl Pager {
                 }
                 AutoVacuumMode::Full => {
                     loop {
-                        let btree_create_vacuum_full_state = {
-                            let vacuum_state = self.vacuum_state.read();
-                            vacuum_state.btree_create_vacuum_full_state
-                        };
+                        let btree_create_vacuum_full_state = self
+                            .vacuum_state
+                            .read()
+                            .as_ref()
+                            .map_or(BtreeCreateVacuumFullState::Start, |state| {
+                                state.btree_create_vacuum_full_state
+                            });
                         match btree_create_vacuum_full_state {
                             BtreeCreateVacuumFullState::Start => {
                                 let (mut root_page_num, page_size) = return_if_io!(self
@@ -3039,7 +3070,10 @@ impl Pager {
                                     3,
                                     "root page must be >= 3 (number of the first root page)"
                                 );
-                                self.vacuum_state.write().btree_create_vacuum_full_state =
+                                self.vacuum_state
+                                    .write()
+                                    .get_or_insert_with(Box::default)
+                                    .btree_create_vacuum_full_state =
                                     BtreeCreateVacuumFullState::AllocatePage { root_page_num };
                             }
                             BtreeCreateVacuumFullState::AllocatePage { root_page_num } => {
@@ -3070,7 +3104,10 @@ impl Pager {
                                 }
 
                                 //  TODO(Zaid): Update the header metadata to reflect the new root page number
-                                self.vacuum_state.write().btree_create_vacuum_full_state =
+                                self.vacuum_state
+                                    .write()
+                                    .get_or_insert_with(Box::default)
+                                    .btree_create_vacuum_full_state =
                                     BtreeCreateVacuumFullState::PtrMapPut { allocated_page_id };
                             }
                             BtreeCreateVacuumFullState::PtrMapPut { allocated_page_id } => {
@@ -3080,7 +3117,10 @@ impl Pager {
                                     PtrmapType::RootPage,
                                     0,
                                 ));
-                                self.vacuum_state.write().btree_create_vacuum_full_state =
+                                self.vacuum_state
+                                    .write()
+                                    .get_or_insert_with(Box::default)
+                                    .btree_create_vacuum_full_state =
                                     BtreeCreateVacuumFullState::Start;
                                 return Ok(IOResult::Done(allocated_page_id));
                             }
@@ -6400,8 +6440,7 @@ impl Pager {
         *self.free_page_state.write() = FreePageState::Start;
         *self.spill_state.write() = SpillState::Idle;
         #[cfg(feature = "autovacuum")]
-        {
-            let mut vacuum_state = self.vacuum_state.write();
+        if let Some(vacuum_state) = self.vacuum_state.write().as_deref_mut() {
             vacuum_state.ptrmap_get_state = PtrMapGetState::Start;
             vacuum_state.ptrmap_put_state = PtrMapPutState::Start;
             vacuum_state.btree_create_vacuum_full_state = BtreeCreateVacuumFullState::Start;
